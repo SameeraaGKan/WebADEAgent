@@ -4,7 +4,7 @@ import json
 import os
 from datetime import datetime
 
-import anthropic
+from groq import Groq
 
 from models.ade import ADERecord, RawPost
 
@@ -37,33 +37,35 @@ Return ONLY valid JSON with no markdown, matching this schema:
 
 If is_ade is false, still return valid JSON but set confidence low and leave other fields as reasonable defaults."""
 
-_CLIENT: anthropic.Anthropic | None = None
+_CLIENT: Groq | None = None
 
 
-def _get_client() -> anthropic.Anthropic:
+def _get_client() -> Groq:
     global _CLIENT
     if _CLIENT is None:
-        _CLIENT = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY", ""))
+        _CLIENT = Groq(api_key=os.environ.get("GROQ_API_KEY", ""))
     return _CLIENT
 
 
 class ADEClassifier:
-    """Classifies raw posts as ADE reports using Claude and extracts structured fields."""
+    """Classifies raw posts as ADE reports using Groq and extracts structured fields."""
 
-    MODEL = "claude-sonnet-4-6"
+    MODEL = "llama-3.3-70b-versatile"
 
     def classify(self, post: RawPost) -> ADERecord:
         content = self._build_content(post)
         client = _get_client()
 
-        message = client.messages.create(
+        response = client.chat.completions.create(
             model=self.MODEL,
             max_tokens=512,
-            system=_SYSTEM,
-            messages=[{"role": "user", "content": content}],
+            messages=[
+                {"role": "system", "content": _SYSTEM},
+                {"role": "user", "content": content},
+            ],
         )
 
-        raw_json = message.content[0].text.strip()
+        raw_json = response.choices[0].message.content.strip()
 
         # Strip markdown code fences if model wraps response despite instructions
         if raw_json.startswith("```"):
@@ -92,8 +94,7 @@ class ADEClassifier:
         for post in posts:
             try:
                 results.append(self.classify(post))
-            except Exception as e:
-                # On failure, produce a minimal non-ADE record so we don't lose the URL
+            except Exception:
                 results.append(
                     ADERecord.from_raw(
                         post,

@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime
 
-import anthropic
+from groq import Groq
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
@@ -34,94 +34,115 @@ Be thorough. Use each search tool at least once."""
 
 _TOOLS = [
     {
-        "name": "search_web",
-        "description": "Search the broad web for patient posts, forums, news, and blogs mentioning the drug and reaction.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "drug": {"type": "string", "description": "Drug name to search for"},
-                "reaction": {"type": "string", "description": "Adverse reaction or side effect (optional)"},
-                "limit": {"type": "integer", "default": 20},
+        "type": "function",
+        "function": {
+            "name": "search_web",
+            "description": "Search the broad web for patient posts, forums, news, and blogs mentioning the drug and reaction.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "drug": {"type": "string", "description": "Drug name to search for"},
+                    "reaction": {"type": "string", "description": "Adverse reaction or side effect (optional)"},
+                    "limit": {"type": "integer", "default": 20},
+                },
+                "required": ["drug"],
             },
-            "required": ["drug"],
         },
     },
     {
-        "name": "search_reddit",
-        "description": "Search patient-focused subreddits for first-person drug reaction reports.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "drug": {"type": "string"},
-                "reaction": {"type": "string"},
-                "limit": {"type": "integer", "default": 25},
+        "type": "function",
+        "function": {
+            "name": "search_reddit",
+            "description": "Search patient-focused subreddits for first-person drug reaction reports.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "drug": {"type": "string"},
+                    "reaction": {"type": "string"},
+                    "limit": {"type": "integer", "default": 25},
+                },
+                "required": ["drug"],
             },
-            "required": ["drug"],
         },
     },
     {
-        "name": "search_drug_reviews",
-        "description": "Scrape patient reviews from Drugs.com and WebMD for a given drug.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "drug": {"type": "string"},
-                "reaction": {"type": "string"},
-                "limit": {"type": "integer", "default": 20},
+        "type": "function",
+        "function": {
+            "name": "search_drug_reviews",
+            "description": "Scrape patient reviews from Drugs.com and WebMD for a given drug.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "drug": {"type": "string"},
+                    "reaction": {"type": "string"},
+                    "limit": {"type": "integer", "default": 20},
+                },
+                "required": ["drug"],
             },
-            "required": ["drug"],
         },
     },
     {
-        "name": "search_twitter",
-        "description": "Search Twitter/X posts via Nitter (no API key required) for patient reports.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "drug": {"type": "string"},
-                "reaction": {"type": "string"},
-                "limit": {"type": "integer", "default": 20},
+        "type": "function",
+        "function": {
+            "name": "search_twitter",
+            "description": "Search Twitter/X posts via Nitter (no API key required) for patient reports.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "drug": {"type": "string"},
+                    "reaction": {"type": "string"},
+                    "limit": {"type": "integer", "default": 20},
+                },
+                "required": ["drug"],
             },
-            "required": ["drug"],
         },
     },
     {
-        "name": "search_openfda",
-        "description": "Query the FDA FAERS adverse event database for formal ADE reports (structured baseline).",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "drug": {"type": "string"},
-                "reaction": {"type": "string"},
-                "limit": {"type": "integer", "default": 50},
+        "type": "function",
+        "function": {
+            "name": "search_openfda",
+            "description": "Query the FDA FAERS adverse event database for formal ADE reports (structured baseline).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "drug": {"type": "string"},
+                    "reaction": {"type": "string"},
+                    "limit": {"type": "integer", "default": 50},
+                },
+                "required": ["drug"],
             },
-            "required": ["drug"],
         },
     },
     {
-        "name": "classify_posts",
-        "description": "Classify a batch of raw posts as ADE reports and extract structured fields. Call this after each search batch.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "post_ids": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "List of post IDs returned by search tools to classify",
-                }
+        "type": "function",
+        "function": {
+            "name": "classify_posts",
+            "description": "Classify a batch of raw posts as ADE reports and extract structured fields. Call this after each search batch.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "post_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "List of post IDs returned by search tools to classify",
+                    }
+                },
+                "required": ["post_ids"],
             },
-            "required": ["post_ids"],
         },
     },
     {
-        "name": "finish_search",
-        "description": "Signal that the search is complete and provide a summary of findings.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "summary": {"type": "string", "description": "Brief narrative summary of what was found"},
+        "type": "function",
+        "function": {
+            "name": "finish_search",
+            "description": "Signal that the search is complete and provide a summary of findings.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "summary": {"type": "string", "description": "Brief narrative summary of what was found"},
+                },
+                "required": ["summary"],
             },
-            "required": ["summary"],
         },
     },
 ]
@@ -130,7 +151,7 @@ _TOOLS = [
 class Orchestrator:
     def __init__(self, db: Database) -> None:
         self._db = db
-        self._client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY", ""))
+        self._client = Groq(api_key=os.environ.get("GROQ_API_KEY", ""))
         self._classifier = ADEClassifier()
         self._scrapers = {
             "web": TavilyScraper(),
@@ -139,7 +160,6 @@ class Orchestrator:
             "twitter": NitterScraper(),
             "openfda": OpenFDAScraper(),
         }
-        # Staging area: post_id -> RawPost, populated by search tools, consumed by classify_posts
         self._staged: dict[str, RawPost] = {}
         self._run: RunSummary | None = None
         self._agent_summary: str = ""
@@ -163,16 +183,17 @@ class Orchestrator:
         )
         self._db.start_run(self._run)
 
-        user_msg = (
-            f"Find all patient-reported adverse drug events for the drug '{drug}'"
-        )
+        user_msg = f"Find all patient-reported adverse drug events for the drug '{drug}'"
         if reaction:
             user_msg += f" with a focus on the reaction '{reaction}'"
         if since:
             user_msg += f". Prioritise posts from {since.date()} onward"
         user_msg += f". Use all available search tools. Limit each search to {limit // 5} results."
 
-        messages: list[dict] = [{"role": "user", "content": user_msg}]
+        messages: list[dict] = [
+            {"role": "system", "content": _SYSTEM},
+            {"role": "user", "content": user_msg},
+        ]
         done = False
 
         with Progress(
@@ -184,29 +205,37 @@ class Orchestrator:
             task = progress.add_task("Agent thinking...", total=None)
 
             while not done:
-                response = self._client.messages.create(
-                    model="claude-sonnet-4-6",
+                response = self._client.chat.completions.create(
+                    model="llama-3.3-70b-versatile",
                     max_tokens=4096,
-                    system=_SYSTEM,
                     tools=_TOOLS,
+                    tool_choice="auto",
                     messages=messages,
                 )
 
-                # Append assistant turn
-                messages.append({"role": "assistant", "content": response.content})
+                choice = response.choices[0]
+                msg = choice.message
 
-                if response.stop_reason == "end_turn":
+                # Append assistant turn (must include tool_calls if present)
+                assistant_turn: dict = {"role": "assistant", "content": msg.content or ""}
+                if msg.tool_calls:
+                    assistant_turn["tool_calls"] = [
+                        {
+                            "id": tc.id,
+                            "type": "function",
+                            "function": {"name": tc.function.name, "arguments": tc.function.arguments},
+                        }
+                        for tc in msg.tool_calls
+                    ]
+                messages.append(assistant_turn)
+
+                if choice.finish_reason == "stop" or not msg.tool_calls:
                     done = True
                     break
 
-                # Process tool calls
-                tool_results = []
-                for block in response.content:
-                    if block.type != "tool_use":
-                        continue
-
-                    tool_name = block.name
-                    tool_input = block.input
+                for tc in msg.tool_calls:
+                    tool_name = tc.function.name
+                    tool_input = json.loads(tc.function.arguments)
                     progress.update(task, description=f"[cyan]{tool_name}[/cyan]({tool_input.get('drug', '')})")
 
                     result = await self._dispatch_tool(tool_name, tool_input)
@@ -218,14 +247,11 @@ class Orchestrator:
                         self._agent_summary = tool_input.get("summary", "")
                         done = True
 
-                    tool_results.append({
-                        "type": "tool_result",
-                        "tool_use_id": block.id,
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
                         "content": json.dumps(result),
                     })
-
-                if tool_results:
-                    messages.append({"role": "user", "content": tool_results})
 
         self._run.finished_at = datetime.utcnow()
         self._db.finish_run(self._run)

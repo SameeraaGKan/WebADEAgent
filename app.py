@@ -187,7 +187,7 @@ with st.sidebar:
 
     st.markdown("---")
     st.markdown("**API Keys**")
-    for var, label in [("ANTHROPIC_API_KEY", "Anthropic"), ("TAVILY_API_KEY", "Tavily")]:
+    for var, label in [("GROQ_API_KEY", "Groq"), ("TAVILY_API_KEY", "Tavily")]:
         if os.environ.get(var):
             st.success(f"✓ {label}", icon="✅")
         else:
@@ -249,9 +249,9 @@ Enter a drug name and optional reaction in the sidebar, then click **Run Search*
 
 | Step | What happens |
 |------|-------------|
-| 🤖 Agent plans | Claude decides which sources to query and with what search terms |
+| 🤖 Agent plans | Llama 3.3 decides which sources to query and with what search terms |
 | 🔍 Parallel search | 5 sources are queried: Tavily, Reddit, Drugs.com/WebMD, Nitter (Twitter), OpenFDA |
-| 🧠 Classify | Each post is analysed by Claude — is this a real first-person ADE report? |
+| 🧠 Classify | Each post is analysed by Llama 3.3 — is this a real first-person ADE report? |
 | 📋 Extract | Drug name, reaction, severity, demographics, and outcome are extracted |
 | 💾 Store | Results saved to SQLite (deduplicated by URL) |
 | 📄 Report | A markdown report is generated |
@@ -367,7 +367,7 @@ with tab_results:
             # Verbatim excerpts
             st.markdown("---")
             st.markdown("### Verbatim Excerpts")
-            st.caption("The key sentences Claude extracted from each post.")
+            st.caption("The key sentences Llama 3.3 extracted from each post.")
 
             for r in filtered[:15]:
                 sev_color = SEVERITY_COLORS.get(r.severity, "#888")
